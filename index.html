@@ -46,7 +46,7 @@ footer{margin-top:25px;color:#91a0b8;font-size:11px;line-height:1.6}
 
 <section class="card">
 <div class="label">TRADING INSTRUMENT</div>
-<div class="price">XAUUSD</div>
+<div class="price">XAUUSD</div><div class="price" id="goldPrice">—</div><div class="status" id="feedStatus">● CONNECTING TO GOLD DATA</div><p class="muted" id="priceTime">Waiting for verified source response.</p><p class="muted">Indicative spot reference · <a href="https://xaus.com/api/" target="_blank" rel="noopener">XAUS data source</a></p>
 <div class="status">● MARKET DATA DISCONNECTED</div>
 <p class="muted">Waiting for a verified Gold price feed.</p>
 </section>
@@ -76,7 +76,7 @@ footer{margin-top:25px;color:#91a0b8;font-size:11px;line-height:1.6}
 
 <section class="card">
 <div class="label">MARKET CONDITIONS</div>
-<div class="metric"><span>Spread</span><b>Unknown</b></div>
+<div class="metric"><span>Indicative spot feed</span><b id="feedBuildStatus">Connecting</b></div><div class="metric"><span>Broker spread</span><b>Unavailable</b></div>
 <div class="metric"><span>Market trend</span><b>Pending</b></div>
 <div class="metric"><span>Volatility</span><b>Pending</b></div>
 </section>
@@ -113,6 +113,41 @@ M15:'M15 selected: higher-timeframe trend confirmation.'
 };
 document.getElementById('tf').textContent=messages[timeframe];
 }
+
+const GOLD_API='https://xaus.com/api/v1/spot?compact=1';
+async function updateGold(){
+ const status=document.getElementById('feedStatus');
+ try{
+  const response=await fetch(GOLD_API,{cache:'no-store'});
+  const data=await response.json();
+  if(!response.ok) throw new Error(data.error||'Provider error');
+  const price=Number(data.spot_usd_oz);
+  if(!Number.isFinite(price)||price<=0) throw new Error('Invalid price received');
+  const state=data.data_state||{};
+  const stamp=state.as_of||data.price_as_of||data.updated_at;
+  const parsed=stamp?Date.parse(stamp):NaN;
+  const age=Number(state.age_seconds);
+  const effectiveAge=Number.isFinite(age)?Math.max(age,Number.isFinite(parsed)?(Date.now()-parsed)/1000:Infinity): (Number.isFinite(parsed)?(Date.now()-parsed)/1000:Infinity);
+  document.getElementById('goldPrice').textContent='
+</body>
+  </html>
+  
++price.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+  document.getElementById('priceTime').textContent=stamp?'Source time: '+new Date(stamp).toLocaleString():'Timestamp unavailable';
+  if(state.status==='fresh'&&effectiveAge<=180){
+   status.textContent='● FRESH INDICATIVE SPOT';status.className='status good';
+   document.getElementById('feedBuildStatus').textContent='Connected · freshness checked';
+  }else{
+   status.textContent='● STALE / UNVERIFIED';status.className='status bad';
+   document.getElementById('feedBuildStatus').textContent='Data received but not fresh';
+  }
+ }catch(e){
+  status.textContent='● FEED DISCONNECTED';status.className='status bad';
+  document.getElementById('priceTime').textContent=e.message;
+  document.getElementById('feedBuildStatus').textContent='Connection error';
+ }
+}
+updateGold();setInterval(updateGold,30000);
 </script>
 </body>
   </html>
