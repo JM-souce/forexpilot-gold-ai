@@ -119,10 +119,19 @@ async function loadCandles(){
   const valid=raw.filter(b=>{const t=Date.parse(b.openTime),o=Number(b.open),h=Number(b.high),l=Number(b.low),cl=Number(b.close);return Number.isFinite(t)&&t%step===0&&t<=now+step/10&&[o,h,l,cl].every(Number.isFinite)&&o>0&&h>0&&l>0&&cl>0&&h>=Math.max(o,l,cl)&&l<=Math.min(o,h,cl)});
   if(valid.length!==raw.length)throw new Error('Invalid OHLC, unaligned/future timestamp, or malformed candle found');
   if(raw.some(b=>b.isOpen!==true&&b.isOpen!==false))throw new Error('Provider did not explicitly identify every candle as open or closed; refusing to guess');
-  for(let i=1;i<raw.length;i++)if(Date.parse(raw[i].openTime)<=Date.parse(raw[i-1].openTime))throw new Error('Provider candles are duplicated or not in oldest-to-newest order');
-  const unique=new Map();valid.forEach(b=>unique.set(Date.parse(b.openTime),b));
-  if(unique.size!==valid.length)throw new Error('Duplicate candle timestamps found');
-  const closed=valid.filter(b=>b.isOpen===false);
+  const timestamps=raw.map(b=>Date.parse(b.openTime));
+  if(new Set(timestamps).size!==timestamps.length)throw new Error('Duplicate candle timestamps found');
+  let orderedValid=valid.slice();
+  let direction=0;
+  for(let i=1;i<timestamps.length;i++){
+   const delta=timestamps[i]-timestamps[i-1];
+   const currentDirection=delta>0?1:delta<0?-1:0;
+   if(currentDirection===0)throw new Error('Duplicate candle timestamps found');
+   if(direction===0)direction=currentDirection;
+   else if(currentDirection!==direction)throw new Error('Provider candle timestamps are not consistently ordered');
+  }
+  if(direction<0)orderedValid.reverse();
+  const closed=orderedValid.filter(b=>b.isOpen===false);
   if(closed.length<60)throw new Error('Only '+closed.length+' completed candles; at least 60 are required for indicator preparation');
   const gapReports=[];
   for(let i=1;i<closed.length;i++){
