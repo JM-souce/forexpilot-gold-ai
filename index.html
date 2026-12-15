@@ -34,7 +34,7 @@ footer{margin-top:25px;color:#91a0b8;font-size:11px;line-height:1.6}
 </head>
 <body>
 <main>
-<header><div class="logo">FOREXPILOT GOLD</div><div class="tag">VERSION 1.6</div></header>
+<header><div class="logo">FOREXPILOT GOLD</div><div class="tag">VERSION 1.7</div></header>
 <h1>Gold Scalping Dashboard</h1>
 <p class="sub">XAUUSD market monitoring. Quality setups, controlled risk, disciplined execution.</p>
 <div class="grid">
@@ -63,7 +63,7 @@ footer{margin-top:25px;color:#91a0b8;font-size:11px;line-height:1.6}
 <p class="muted" id="tf">M1 selected: entry timeframe.</p>
 </section>
 <section class="card wide"><div class="label">CANDLE DATA VALIDATION</div><div class="metric"><span>Selected timeframe feed</span><b id="candleStatus">Loading M1 candles</b></div><div class="metric"><span>Completed candles</span><b id="candleCount">—</b></div><div class="metric"><span>Latest completed candle (UTC)</span><b id="candleTime">—</b></div><div class="metric"><span>Data integrity</span><b id="candleIntegrity">Checking</b></div><div class="metric"><span>Latest completed close</span><b id="candleClose">—</b></div><p class="muted" id="candleDetails">Loading candle history. The still-forming candle is excluded.</p><button id="refreshCandles" onclick="loadCandles()">Refresh candle data</button><button id="exportCandles" onclick="exportCandleAudit()">Export exact candle snapshot (JSON)</button></section>
-<section class="card wide"><div class="label">TECHNICAL INDICATORS — COMPLETED CANDLES</div><div class="metric"><span>EMA 20</span><b id="ema20">Waiting</b></div><div class="metric"><span>EMA 50</span><b id="ema50">Waiting</b></div><div class="metric"><span>RSI 14 (Wilder)</span><b id="rsi14">Waiting</b></div><div class="metric"><span>ATR 14 (price units)</span><b id="atr14">Waiting</b></div><p class="muted" id="indicatorNote">Indicators will be calculated only from validated, completed candles.</p></section>
+<section class="card wide"><div class="label">TECHNICAL INDICATORS — COMPLETED CANDLES</div><div class="metric"><span>EMA 20</span><b id="ema20">Waiting</b></div><div class="metric"><span>EMA 50</span><b id="ema50">Waiting</b></div><div class="metric"><span>RSI 14 (Wilder)</span><b id="rsi14">Waiting</b></div><div class="metric"><span>ATR 14 (price units)</span><b id="atr14">Waiting</b></div><div class="metric"><span>Indicator data integrity</span><b id="indicatorIntegrity">Not validated</b></div><p class="muted" id="indicatorNote">Indicators will be calculated only from validated, completed candles.</p></section>
 <section class="card">
 <div class="label">RISK MANAGEMENT</div>
 <div class="metric"><span>Proposed risk per trade</span><b>0.5%</b></div>
@@ -115,24 +115,31 @@ async function loadCandles(){
   const payload=await response.json();
   if(payload.symbol!=='XAUUSD'||payload.interval!==intervals[selectedTF]||!Array.isArray(payload.bars))throw new Error('Unexpected candle response format');
   const raw=payload.bars;
-  const valid=raw.filter(b=>{const t=Date.parse(b.openTime),o=Number(b.open),h=Number(b.high),l=Number(b.low),cl=Number(b.close);return Number.isFinite(t)&&[o,h,l,cl].every(Number.isFinite)&&o>0&&h>0&&l>0&&cl>0&&h>=Math.max(o,l,cl)&&l<=Math.min(o,h,cl)});
-  if(valid.length!==raw.length)throw new Error('Invalid or malformed OHLC candle found');
+  const step=intervalMs[selectedTF],now=Date.now();
+  const valid=raw.filter(b=>{const t=Date.parse(b.openTime),o=Number(b.open),h=Number(b.high),l=Number(b.low),cl=Number(b.close);return Number.isFinite(t)&&t%step===0&&t<=now+step/10&&[o,h,l,cl].every(Number.isFinite)&&o>0&&h>0&&l>0&&cl>0&&h>=Math.max(o,l,cl)&&l<=Math.min(o,h,cl)});
+  if(valid.length!==raw.length)throw new Error('Invalid OHLC, unaligned/future timestamp, or malformed candle found');
+  if(raw.some(b=>b.isOpen!==true&&b.isOpen!==false))throw new Error('Provider did not explicitly identify every candle as open or closed; refusing to guess');
+  for(let i=1;i<raw.length;i++)if(Date.parse(raw[i].openTime)<=Date.parse(raw[i-1].openTime))throw new Error('Provider candles are duplicated or not in oldest-to-newest order');
   const unique=new Map();valid.forEach(b=>unique.set(Date.parse(b.openTime),b));
   if(unique.size!==valid.length)throw new Error('Duplicate candle timestamps found');
-  const closed=[...unique.values()].filter(b=>b.isOpen!==true).sort((a,b)=>Date.parse(a.openTime)-Date.parse(b.openTime));
+  const closed=valid.filter(b=>b.isOpen===false);
   if(closed.length<60)throw new Error('Only '+closed.length+' completed candles; at least 60 are required for indicator preparation');
-  const step=intervalMs[selectedTF];
   const gapReports=[];
   for(let i=1;i<closed.length;i++){
    const prevTime=Date.parse(closed[i-1].openTime),nextTime=Date.parse(closed[i].openTime),delta=nextTime-prevTime;
    if(delta>step*1.5){
     const prevDay=new Date(prevTime).getUTCDay(),nextDay=new Date(nextTime).getUTCDay();
     const weekendCandidate=(prevDay===5||prevDay===6)&&(nextDay===0||nextDay===1);
-    gapReports.push({from:closed[i-1].openTime,to:closed[i].openTime,minutes:Math.round(delta/60000),missingBars:Math.max(0,Math.round(delta/step)-1),classification:weekendCandidate?'WEEKEND-CLOSURE CANDIDATE':'UNEXPLAINED GAP'});
+    const prevDate=new Date(prevTime),nextDate=new Date(nextTime);
+    const sameUtcDay=prevDate.getUTCDate()===nextDate.getUTCDate()&&prevDate.getUTCMonth()===nextDate.getUTCMonth()&&prevDate.getUTCFullYear()===nextDate.getUTCFullYear();
+    const possibleSessionBreak=sameUtcDay&&delta>=60*60000&&delta<=90*60000&&prevDay>=0&&prevDay<=4;
+    gapReports.push({from:closed[i-1].openTime,to:closed[i].openTime,minutes:Math.round(delta/60000),missingBars:Math.max(0,Math.round(delta/step)-1),classification:weekendCandidate?'WEEKEND-CLOSURE CANDIDATE — UNVERIFIED':possibleSessionBreak?'POSSIBLE SESSION BREAK — UNVERIFIED':'UNEXPLAINED GAP'});
    }
   }
   const unexplainedGaps=gapReports.filter(g=>g.classification==='UNEXPLAINED GAP');
-  const weekendGaps=gapReports.length-unexplainedGaps.length;
+  const unverifiedSessionGaps=gapReports.filter(g=>g.classification==='POSSIBLE SESSION BREAK — UNVERIFIED');
+  const weekendGaps=gapReports.filter(g=>g.classification==='WEEKEND-CLOSURE CANDIDATE — UNVERIFIED').length;
+  const integrityReviewRequired=gapReports.length>0;
   const last=closed[closed.length-1],lastCloseTime=Date.parse(last.openTime)+step,ageSeconds=Math.max(0,(Date.now()-lastCloseTime)/1000),stale=ageSeconds>step/1000*3;
   const closes=closed.map(b=>Number(b.close));
   function ema(period){
@@ -164,7 +171,8 @@ async function loadCandles(){
     ema:'SMA seed followed by alpha=2/(period+1) recursive EMA',
     rsi:'Wilder RSI(14), initial arithmetic average of first 14 close-to-close gains/losses',
     atr:'Wilder ATR(14), true range=max(high-low,abs(high-prevClose),abs(low-prevClose))',
-    candles:'Completed mid-price candles only; sorted oldest to newest'
+    candles:'Only bars explicitly marked isOpen=false; provider order must be oldest-to-newest; timestamps must align to selected UTC interval; OHLC values validated',
+    integrity:{reviewRequired:integrityReviewRequired,gaps:gapReports,unexplainedGapCount:unexplainedGaps.length,unverifiedSessionBreakCount:unverifiedSessionGaps.length,unverifiedWeekendCandidateCount:weekendGaps,indicatorsAreProvisional:integrityReviewRequired}
    },
    indicatorValues:{ema20:ema(20),ema50:ema(50),rsi14:rsi,atr14:atr},
    candles:closed.map(b=>({openTime:b.openTime,open:Number(b.open),high:Number(b.high),low:Number(b.low),close:Number(b.close),tickVolume:Number(b.tickVolume||0)}))
@@ -173,15 +181,17 @@ async function loadCandles(){
   document.getElementById('ema50').textContent=ema(50).toFixed(2);
   document.getElementById('rsi14').textContent=rsi.toFixed(2);
   document.getElementById('atr14').textContent=atr.toFixed(2);
-  document.getElementById('indicatorNote').textContent='Calculated from '+closed.length+' completed '+selectedTF+' mid-price candles using SMA-seeded EMA and Wilder RSI/ATR. These are analysis values, not a trading signal.'+(stale?' Latest candle is stale.':'');
+  document.getElementById('indicatorIntegrity').textContent=integrityReviewRequired?'REVIEW REQUIRED':'No gaps detected';
+  document.getElementById('indicatorIntegrity').className=integrityReviewRequired?'bad':'good';
+  document.getElementById('indicatorNote').textContent='Calculated from '+closed.length+' completed '+selectedTF+' mid-price candles using SMA-seeded EMA and Wilder RSI/ATR. '+(integrityReviewRequired?'PROVISIONAL: candle gaps remain unverified; any future strategy signal must be blocked pending review. ':'No timestamp gaps detected in this sample. ')+(stale?' Latest candle is stale.':'');
   document.getElementById('candleCount').textContent=closed.length+' completed';
   document.getElementById('candleTime').textContent=new Date(last.openTime).toISOString().replace('T',' ').slice(0,19);
   document.getElementById('candleClose').textContent=Number(last.close).toFixed(2);
-  document.getElementById('candleIntegrity').textContent=unexplainedGaps.length?'Review '+unexplainedGaps.length+' unexplained gap(s)':weekendGaps?weekendGaps+' weekend closure candidate(s)':'No gaps detected';
-  document.getElementById('candleIntegrity').className=unexplainedGaps.length?'bad':weekendGaps?'':'good';
+  document.getElementById('candleIntegrity').textContent=integrityReviewRequired?'REVIEW '+gapReports.length+' UNVERIFIED GAP(S)':'No gaps detected';
+  document.getElementById('candleIntegrity').className=integrityReviewRequired?'bad':'good';
   status.textContent=stale?'CANDLES STALE':'CANDLES RECEIVED';status.className=stale?'bad':'good';
-  details.textContent='Checked '+raw.length+' returned bars. Excluded '+(raw.length-closed.length)+' open/ineligible bars. Last completed bar age: '+Math.round(ageSeconds)+' seconds. '+(unexplainedGaps.length?'Unexplained gaps: '+unexplainedGaps.map(g=>g.minutes+'m ('+g.missingBars+' bars) '+g.from+' to '+g.to).join('; '):weekendGaps?'Weekend-spanning gaps flagged as closure candidates, not confirmed market hours.':'No timestamp gaps in this sample.')+' Mid-price candles; tick volume is not traded volume.'+(stale?' Feed may be closed or delayed; do not calculate a live setup.':'');
- }catch(error){status.textContent='CANDLE FEED ERROR';status.className='bad';['candleCount','candleTime','candleClose','ema20','ema50','rsi14','atr14'].forEach(id=>document.getElementById(id).textContent='—');document.getElementById('indicatorNote').textContent='Indicators unavailable until valid candle data is received.';document.getElementById('candleIntegrity').textContent='Not validated';document.getElementById('candleIntegrity').className='bad';details.textContent=error.message+' Signals remain disabled.';}
+  details.textContent='Checked '+raw.length+' returned bars. Excluded '+(raw.length-closed.length)+' explicitly open bars. Last completed bar age: '+Math.round(ageSeconds)+' seconds. '+(gapReports.length?'Gap review required: '+gapReports.map(g=>g.classification+' ('+g.minutes+'m; '+g.missingBars+' missing bars) '+g.from+' to '+g.to).join('; '):'No timestamp gaps in this sample.')+' Weekend/session labels are heuristic only and do NOT confirm this provider’s trading calendar. Mid-price candles; tick volume is not traded volume.'+(stale?' Feed may be closed or delayed; do not calculate a live setup.':'');
+ }catch(error){lastAuditSnapshot=null;status.textContent='CANDLE FEED ERROR';status.className='bad';['candleCount','candleTime','candleClose','ema20','ema50','rsi14','atr14'].forEach(id=>document.getElementById(id).textContent='—');document.getElementById('indicatorIntegrity').textContent='NOT VALIDATED';document.getElementById('indicatorIntegrity').className='bad';document.getElementById('indicatorNote').textContent='Indicators unavailable until valid candle data is received.';document.getElementById('candleIntegrity').textContent='Not validated';document.getElementById('candleIntegrity').className='bad';details.textContent=error.message+' Signals remain disabled.';}
 }
 const GOLD_API='https://xaus.com/api/v1/spot?compact=1';
 async function updateGold(){
