@@ -34,7 +34,7 @@ footer{margin-top:25px;color:#91a0b8;font-size:11px;line-height:1.6}
 </head>
 <body>
 <main>
-<header><div class="logo">FOREXPILOT GOLD</div><div class="tag">VERSION 1.4</div></header>
+<header><div class="logo">FOREXPILOT GOLD</div><div class="tag">VERSION 1.5</div></header>
 <h1>Gold Scalping Dashboard</h1>
 <p class="sub">XAUUSD market monitoring. Quality setups, controlled risk, disciplined execution.</p>
 <div class="grid">
@@ -62,7 +62,7 @@ footer{margin-top:25px;color:#91a0b8;font-size:11px;line-height:1.6}
 </div>
 <p class="muted" id="tf">M1 selected: entry timeframe.</p>
 </section>
-<section class="card wide"><div class="label">CANDLE DATA VALIDATION</div><div class="metric"><span>Selected timeframe feed</span><b id="candleStatus">Loading M1 candles</b></div><div class="metric"><span>Completed candles</span><b id="candleCount">—</b></div><div class="metric"><span>Latest completed candle (UTC)</span><b id="candleTime">—</b></div><div class="metric"><span>Data integrity</span><b id="candleIntegrity">Checking</b></div><div class="metric"><span>Latest completed close</span><b id="candleClose">—</b></div><p class="muted" id="candleDetails">Loading candle history. The still-forming candle is excluded.</p><button id="refreshCandles" onclick="loadCandles()">Refresh candle data</button></section>
+<section class="card wide"><div class="label">CANDLE DATA VALIDATION</div><div class="metric"><span>Selected timeframe feed</span><b id="candleStatus">Loading M1 candles</b></div><div class="metric"><span>Completed candles</span><b id="candleCount">—</b></div><div class="metric"><span>Latest completed candle (UTC)</span><b id="candleTime">—</b></div><div class="metric"><span>Data integrity</span><b id="candleIntegrity">Checking</b></div><div class="metric"><span>Latest completed close</span><b id="candleClose">—</b></div><p class="muted" id="candleDetails">Loading candle history. The still-forming candle is excluded.</p><button id="refreshCandles" onclick="loadCandles()">Refresh candle data</button><button id="exportCandles" onclick="exportCandleAudit()">Export exact candle snapshot (JSON)</button></section>
 <section class="card wide"><div class="label">TECHNICAL INDICATORS — COMPLETED CANDLES</div><div class="metric"><span>EMA 20</span><b id="ema20">Waiting</b></div><div class="metric"><span>EMA 50</span><b id="ema50">Waiting</b></div><div class="metric"><span>RSI 14 (Wilder)</span><b id="rsi14">Waiting</b></div><div class="metric"><span>ATR 14 (price units)</span><b id="atr14">Waiting</b></div><p class="muted" id="indicatorNote">Indicators will be calculated only from validated, completed candles.</p></section>
 <section class="card">
 <div class="label">RISK MANAGEMENT</div>
@@ -97,6 +97,14 @@ function setTF(timeframe,button){
  button.classList.add('active');selectedTF=timeframe;
  const messages={M1:'M1 selected: intended entry timeframe.',M5:'M5 selected: intended setup timeframe.',M15:'M15 selected: intended higher-timeframe confirmation.'};
  document.getElementById('tf').textContent=messages[timeframe];loadCandles();
+}
+let lastAuditSnapshot=null;
+function exportCandleAudit(){
+ if(!lastAuditSnapshot){alert('No validated candle snapshot is available yet.');return;}
+ const blob=new Blob([JSON.stringify(lastAuditSnapshot,null,2)],{type:'application/json'});
+ const url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download='forexpilot-XAUUSD-'+selectedTF+'-candle-audit.json';
+ document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
 }
 async function loadCandles(){
  const status=document.getElementById('candleStatus'),details=document.getElementById('candleDetails');
@@ -139,6 +147,17 @@ async function loadCandles(){
    atr=(atr*13+trueRanges[i])/14;
   }
   const rsi=avgLoss===0?(avgGain===0?50:100):100-(100/(1+avgGain/avgLoss));
+  lastAuditSnapshot={
+   symbol:'XAUUSD',timeframe:selectedTF,interval:intervals[selectedTF],
+   generatedAt:new Date().toISOString(),methodology:{
+    ema:'SMA seed followed by alpha=2/(period+1) recursive EMA',
+    rsi:'Wilder RSI(14), initial arithmetic average of first 14 close-to-close gains/losses',
+    atr:'Wilder ATR(14), true range=max(high-low,abs(high-prevClose),abs(low-prevClose))',
+    candles:'Completed mid-price candles only; sorted oldest to newest'
+   },
+   indicatorValues:{ema20:ema(20),ema50:ema(50),rsi14:rsi,atr14:atr},
+   candles:closed.map(b=>({openTime:b.openTime,open:Number(b.open),high:Number(b.high),low:Number(b.low),close:Number(b.close),tickVolume:Number(b.tickVolume||0)}))
+  };
   document.getElementById('ema20').textContent=ema(20).toFixed(2);
   document.getElementById('ema50').textContent=ema(50).toFixed(2);
   document.getElementById('rsi14').textContent=rsi.toFixed(2);
