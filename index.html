@@ -34,7 +34,7 @@ footer{margin-top:25px;color:#91a0b8;font-size:11px;line-height:1.6}
 </head>
 <body>
 <main>
-<header><div class="logo">FOREXPILOT GOLD</div><div class="tag">VERSION 1.5</div></header>
+<header><div class="logo">FOREXPILOT GOLD</div><div class="tag">VERSION 1.6</div></header>
 <h1>Gold Scalping Dashboard</h1>
 <p class="sub">XAUUSD market monitoring. Quality setups, controlled risk, disciplined execution.</p>
 <div class="grid">
@@ -121,7 +121,18 @@ async function loadCandles(){
   if(unique.size!==valid.length)throw new Error('Duplicate candle timestamps found');
   const closed=[...unique.values()].filter(b=>b.isOpen!==true).sort((a,b)=>Date.parse(a.openTime)-Date.parse(b.openTime));
   if(closed.length<60)throw new Error('Only '+closed.length+' completed candles; at least 60 are required for indicator preparation');
-  const step=intervalMs[selectedTF];let gaps=0;for(let i=1;i<closed.length;i++)if(Date.parse(closed[i].openTime)-Date.parse(closed[i-1].openTime)>step*1.5)gaps++;
+  const step=intervalMs[selectedTF];
+  const gapReports=[];
+  for(let i=1;i<closed.length;i++){
+   const prevTime=Date.parse(closed[i-1].openTime),nextTime=Date.parse(closed[i].openTime),delta=nextTime-prevTime;
+   if(delta>step*1.5){
+    const prevDay=new Date(prevTime).getUTCDay(),nextDay=new Date(nextTime).getUTCDay();
+    const weekendCandidate=(prevDay===5||prevDay===6)&&(nextDay===0||nextDay===1);
+    gapReports.push({from:closed[i-1].openTime,to:closed[i].openTime,minutes:Math.round(delta/60000),missingBars:Math.max(0,Math.round(delta/step)-1),classification:weekendCandidate?'WEEKEND-CLOSURE CANDIDATE':'UNEXPLAINED GAP'});
+   }
+  }
+  const unexplainedGaps=gapReports.filter(g=>g.classification==='UNEXPLAINED GAP');
+  const weekendGaps=gapReports.length-unexplainedGaps.length;
   const last=closed[closed.length-1],lastCloseTime=Date.parse(last.openTime)+step,ageSeconds=Math.max(0,(Date.now()-lastCloseTime)/1000),stale=ageSeconds>step/1000*3;
   const closes=closed.map(b=>Number(b.close));
   function ema(period){
@@ -166,10 +177,10 @@ async function loadCandles(){
   document.getElementById('candleCount').textContent=closed.length+' completed';
   document.getElementById('candleTime').textContent=new Date(last.openTime).toISOString().replace('T',' ').slice(0,19);
   document.getElementById('candleClose').textContent=Number(last.close).toFixed(2);
-  document.getElementById('candleIntegrity').textContent=gaps===0?'No invalid bars or gaps detected':gaps+' time gaps detected';
-  document.getElementById('candleIntegrity').className=gaps?'bad':'good';
+  document.getElementById('candleIntegrity').textContent=unexplainedGaps.length?'Review '+unexplainedGaps.length+' unexplained gap(s)':weekendGaps?weekendGaps+' weekend closure candidate(s)':'No gaps detected';
+  document.getElementById('candleIntegrity').className=unexplainedGaps.length?'bad':weekendGaps?'':'good';
   status.textContent=stale?'CANDLES STALE':'CANDLES RECEIVED';status.className=stale?'bad':'good';
-  details.textContent='Checked '+raw.length+' returned bars. Excluded '+(raw.length-closed.length)+' open/ineligible bars. Last completed bar age: '+Math.round(ageSeconds)+' seconds. '+(gaps?'Missing time windows need review.':'No timestamp gaps in this sample.')+' Mid-price candles; tick volume is not traded volume.'+(stale?' Feed may be closed or delayed; do not calculate a live setup.':'');
+  details.textContent='Checked '+raw.length+' returned bars. Excluded '+(raw.length-closed.length)+' open/ineligible bars. Last completed bar age: '+Math.round(ageSeconds)+' seconds. '+(unexplainedGaps.length?'Unexplained gaps: '+unexplainedGaps.map(g=>g.minutes+'m ('+g.missingBars+' bars) '+g.from+' to '+g.to).join('; '):weekendGaps?'Weekend-spanning gaps flagged as closure candidates, not confirmed market hours.':'No timestamp gaps in this sample.')+' Mid-price candles; tick volume is not traded volume.'+(stale?' Feed may be closed or delayed; do not calculate a live setup.':'');
  }catch(error){status.textContent='CANDLE FEED ERROR';status.className='bad';['candleCount','candleTime','candleClose','ema20','ema50','rsi14','atr14'].forEach(id=>document.getElementById(id).textContent='—');document.getElementById('indicatorNote').textContent='Indicators unavailable until valid candle data is received.';document.getElementById('candleIntegrity').textContent='Not validated';document.getElementById('candleIntegrity').className='bad';details.textContent=error.message+' Signals remain disabled.';}
 }
 const GOLD_API='https://xaus.com/api/v1/spot?compact=1';
