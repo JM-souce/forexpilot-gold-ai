@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -21,6 +20,7 @@ h1{font-size:25px;margin-bottom:7px}
 .label{font-size:11px;color:#91a0b8;letter-spacing:1px}
 .price{font-size:28px;font-weight:bold;margin:12px 0}
 .status{color:#f2bd55;font-size:12px}
+.good{color:#62d69b}.bad{color:#ff8585}
 .signal{font-size:26px;font-weight:bold;color:#f2bd55;margin:12px 0}
 .buttons{display:flex;gap:8px;margin-top:15px}
 button{flex:1;padding:12px 5px;background:#1b2940;color:white;border:1px solid #344765;border-radius:9px;font-weight:bold}
@@ -34,29 +34,25 @@ footer{margin-top:25px;color:#91a0b8;font-size:11px;line-height:1.6}
 </head>
 <body>
 <main>
-<header>
-<div class="logo">FOREXPILOT GOLD</div>
-<div class="tag">VERSION 1.0</div>
-</header>
-
+<header><div class="logo">FOREXPILOT GOLD</div><div class="tag">VERSION 1.2</div></header>
 <h1>Gold Scalping Dashboard</h1>
-<p class="sub">Intelligent XAUUSD analysis. Quality setups, controlled risk, disciplined execution.</p>
-
+<p class="sub">XAUUSD market monitoring. Quality setups, controlled risk, disciplined execution.</p>
 <div class="grid">
-
 <section class="card">
 <div class="label">TRADING INSTRUMENT</div>
-<div class="price">XAUUSD</div><div class="price" id="goldPrice">—</div><div class="status" id="feedStatus">● CONNECTING TO GOLD DATA</div><p class="muted" id="priceTime">Waiting for verified source response.</p><p class="muted">Indicative spot reference · <a href="https://xaus.com/api/" target="_blank" rel="noopener">XAUS data source</a></p>
-<div class="status">● MARKET DATA DISCONNECTED</div>
-<p class="muted">Waiting for a verified Gold price feed.</p>
+<div class="price">XAUUSD</div>
+<div class="price" id="goldPrice">—</div>
+<div class="status" id="feedStatus">● CONNECTING TO GOLD DATA</div>
+<p class="muted" id="priceTime">Waiting for verified source response.</p>
+<p class="muted">Indicative spot reference · <a href="https://xaus.com/api/" target="_blank" rel="noopener">XAUS data source</a></p>
+<div class="status" id="marketStatus">● MARKET DATA DISCONNECTED</div>
+<p class="muted" id="marketMessage">Waiting for a verified Gold price feed.</p>
 </section>
-
 <section class="card">
 <div class="label">TRADING DECISION</div>
 <div class="signal">NO TRADE</div>
-<p class="muted">No verified market data. Signals are currently disabled.</p>
+<p class="muted">No validated trading strategy or broker execution data is connected. Signals remain disabled.</p>
 </section>
-
 <section class="card wide">
 <div class="label">SELECT TIMEFRAME</div>
 <div class="buttons">
@@ -66,89 +62,80 @@ footer{margin-top:25px;color:#91a0b8;font-size:11px;line-height:1.6}
 </div>
 <p class="muted" id="tf">M1 selected: entry timeframe.</p>
 </section>
-
 <section class="card">
 <div class="label">RISK MANAGEMENT</div>
-<div class="metric"><span>Risk per trade</span><b>0.5%</b></div>
-<div class="metric"><span>Daily loss limit</span><b>2%</b></div>
+<div class="metric"><span>Proposed risk per trade</span><b>0.5%</b></div>
+<div class="metric"><span>Proposed daily loss limit</span><b>2%</b></div>
 <div class="metric"><span>Trading mode</span><b>Signals only</b></div>
 </section>
-
 <section class="card">
 <div class="label">MARKET CONDITIONS</div>
-<div class="metric"><span>Indicative spot feed</span><b id="feedBuildStatus">Connecting</b></div><div class="metric"><span>Broker spread</span><b>Unavailable</b></div>
-<div class="metric"><span>Market trend</span><b>Pending</b></div>
-<div class="metric"><span>Volatility</span><b>Pending</b></div>
+<div class="metric"><span>Indicative spot feed</span><b id="feedBuildStatus">Connecting</b></div>
+<div class="metric"><span>Broker spread</span><b>Unavailable</b></div>
+<div class="metric"><span>Market trend</span><b>Not calculated</b></div>
+<div class="metric"><span>Volatility</span><b>Not calculated</b></div>
 </section>
-
 <section class="card wide">
 <div class="label">SYSTEM DEVELOPMENT STATUS</div>
 <div class="metric"><span>Dashboard</span><b>Ready</b></div>
-<div class="metric"><span>Live price feed</span><b>Not connected</b></div>
-<div class="metric"><span>Technical analysis</span><b>In development</b></div>
+<div class="metric"><span>Indicative spot feed</span><b id="systemFeedStatus">Connecting</b></div>
+<div class="metric"><span>Technical analysis</span><b>Not built</b></div>
 <div class="metric"><span>Backtesting</span><b>Not started</b></div>
 </section>
-
-<section class="card wide">
-<div class="notice">
-<b>Our rule:</b> Never invent market prices. Never force a BUY or SELL signal. Every strategy must be tested with realistic spread, slippage and trading costs before use.
+<section class="card wide"><div class="notice"><b>Safety rule:</b> Indicative spot prices are not broker bid/ask quotes. No BUY or SELL signals will be generated until reliable candle data, broker spread, slippage and realistic backtesting are implemented.</div></section>
 </div>
-</section>
-
-</div>
-
-<footer>
-ForexPilot Gold AI is an experimental analysis tool. It does not currently connect to a broker or execute trades. The proposed risk settings are not proven optimal. This is not financial advice.
-</footer>
+<footer>ForexPilot Gold AI is an experimental analysis tool. It does not connect to a broker or execute trades. Proposed risk settings are not broker controls and are not proven optimal.</footer>
 </main>
-
 <script>
 function setTF(timeframe,button){
-document.querySelectorAll('.buttons button').forEach(b=>b.classList.remove('active'));
-button.classList.add('active');
-const messages={
-M1:'M1 selected: entry timeframe.',
-M5:'M5 selected: setup and confirmation timeframe.',
-M15:'M15 selected: higher-timeframe trend confirmation.'
-};
-document.getElementById('tf').textContent=messages[timeframe];
+ document.querySelectorAll('.buttons button').forEach(b=>b.classList.remove('active'));
+ button.classList.add('active');
+ const messages={M1:'M1 selected: intended entry timeframe.',M5:'M5 selected: intended setup timeframe.',M15:'M15 selected: intended higher-timeframe confirmation.'};
+ document.getElementById('tf').textContent=messages[timeframe];
 }
-
 const GOLD_API='https://xaus.com/api/v1/spot?compact=1';
 async function updateGold(){
  const status=document.getElementById('feedStatus');
+ const marketStatus=document.getElementById('marketStatus');
+ const marketMessage=document.getElementById('marketMessage');
  try{
   const response=await fetch(GOLD_API,{cache:'no-store'});
+  if(!response.ok) throw new Error('Provider returned HTTP '+response.status);
   const data=await response.json();
-  if(!response.ok) throw new Error(data.error||'Provider error');
   const price=Number(data.spot_usd_oz);
-  if(!Number.isFinite(price)||price<=0) throw new Error('Invalid price received');
+  if(!Number.isFinite(price)||price<=0) throw new Error('Invalid spot price in response');
   const state=data.data_state||{};
   const stamp=state.as_of||data.price_as_of||data.updated_at;
   const parsed=stamp?Date.parse(stamp):NaN;
-  const age=Number(state.age_seconds);
-  const effectiveAge=Number.isFinite(age)?Math.max(age,Number.isFinite(parsed)?(Date.now()-parsed)/1000:Infinity): (Number.isFinite(parsed)?(Date.now()-parsed)/1000:Infinity);
-  document.getElementById('goldPrice').textContent='
-</body>
-  </html>
-  
-+price.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
-  document.getElementById('priceTime').textContent=stamp?'Source time: '+new Date(stamp).toLocaleString():'Timestamp unavailable';
-  if(state.status==='fresh'&&effectiveAge<=180){
+  const reportedAge=Number(state.age_seconds);
+  const timestampAge=Number.isFinite(parsed)?Math.max(0,(Date.now()-parsed)/1000):NaN;
+  const effectiveAge=Number.isFinite(reportedAge)?Math.max(reportedAge,Number.isFinite(timestampAge)?timestampAge:0):timestampAge;
+  document.getElementById('goldPrice').textContent='$'+price.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+  document.getElementById('priceTime').textContent=stamp?'Provider time: '+new Date(stamp).toLocaleString():'Provider timestamp unavailable';
+  if(state.status==='fresh'&&state.stale!==true&&Number.isFinite(effectiveAge)&&effectiveAge<=180){
    status.textContent='● FRESH INDICATIVE SPOT';status.className='status good';
-   document.getElementById('feedBuildStatus').textContent='Connected · freshness checked';
+   marketStatus.textContent='● INDICATIVE FEED CONNECTED';marketStatus.className='status good';
+   marketMessage.textContent='Fresh indicative spot quote received. Not a broker execution quote.';
+   document.getElementById('feedBuildStatus').textContent='Connected · fresh';
+   document.getElementById('systemFeedStatus').textContent='Connected · indicative only';
   }else{
    status.textContent='● STALE / UNVERIFIED';status.className='status bad';
-   document.getElementById('feedBuildStatus').textContent='Data received but not fresh';
+   marketStatus.textContent='● MARKET DATA NOT VERIFIED';marketStatus.className='status bad';
+   marketMessage.textContent='Price received, but freshness could not be verified. Signals remain disabled.';
+   document.getElementById('feedBuildStatus').textContent='Unverified / stale';
+   document.getElementById('systemFeedStatus').textContent='Unverified / stale';
   }
- }catch(e){
+ }catch(error){
   status.textContent='● FEED DISCONNECTED';status.className='status bad';
-  document.getElementById('priceTime').textContent=e.message;
-  document.getElementById('feedBuildStatus').textContent='Connection error';
+  marketStatus.textContent='● MARKET DATA DISCONNECTED';marketStatus.className='status bad';
+  marketMessage.textContent='Waiting for a verified Gold price feed.';
+  document.getElementById('priceTime').textContent='Feed error: '+error.message;
+  document.getElementById('feedBuildStatus').textContent='Disconnected';
+  document.getElementById('systemFeedStatus').textContent='Disconnected';
  }
 }
-updateGold();setInterval(updateGold,30000);
+updateGold();
+setInterval(updateGold,30000);
 </script>
 </body>
-  </html>
-  
+</html>
