@@ -34,7 +34,7 @@ footer{margin-top:25px;color:#91a0b8;font-size:11px;line-height:1.6}
 </head>
 <body>
 <main>
-<header><div class="logo">FOREXPILOT GOLD</div><div class="tag">VERSION 1.3</div></header>
+<header><div class="logo">FOREXPILOT GOLD</div><div class="tag">VERSION 1.4</div></header>
 <h1>Gold Scalping Dashboard</h1>
 <p class="sub">XAUUSD market monitoring. Quality setups, controlled risk, disciplined execution.</p>
 <div class="grid">
@@ -114,6 +114,35 @@ async function loadCandles(){
   if(closed.length<60)throw new Error('Only '+closed.length+' completed candles; at least 60 are required for indicator preparation');
   const step=intervalMs[selectedTF];let gaps=0;for(let i=1;i<closed.length;i++)if(Date.parse(closed[i].openTime)-Date.parse(closed[i-1].openTime)>step*1.5)gaps++;
   const last=closed[closed.length-1],lastCloseTime=Date.parse(last.openTime)+step,ageSeconds=Math.max(0,(Date.now()-lastCloseTime)/1000),stale=ageSeconds>step/1000*3;
+  const closes=closed.map(b=>Number(b.close));
+  function ema(period){
+   if(closes.length<period)throw new Error('Not enough candles for EMA '+period);
+   let value=closes.slice(0,period).reduce((a,b)=>a+b,0)/period;
+   const alpha=2/(period+1);
+   for(let i=period;i<closes.length;i++)value=closes[i]*alpha+value*(1-alpha);
+   return value;
+  }
+  const gains=[],losses=[],trueRanges=[];
+  for(let i=1;i<closed.length;i++){
+   const change=closes[i]-closes[i-1];
+   gains.push(Math.max(change,0));losses.push(Math.max(-change,0));
+   const high=Number(closed[i].high),low=Number(closed[i].low),prev=closes[i-1];
+   trueRanges.push(Math.max(high-low,Math.abs(high-prev),Math.abs(low-prev)));
+  }
+  if(gains.length<14)throw new Error('Not enough completed candles for RSI and ATR');
+  let avgGain=gains.slice(0,14).reduce((a,b)=>a+b,0)/14;
+  let avgLoss=losses.slice(0,14).reduce((a,b)=>a+b,0)/14;
+  let atr=trueRanges.slice(0,14).reduce((a,b)=>a+b,0)/14;
+  for(let i=14;i<gains.length;i++){
+   avgGain=(avgGain*13+gains[i])/14;avgLoss=(avgLoss*13+losses[i])/14;
+   atr=(atr*13+trueRanges[i])/14;
+  }
+  const rsi=avgLoss===0?(avgGain===0?50:100):100-(100/(1+avgGain/avgLoss));
+  document.getElementById('ema20').textContent=ema(20).toFixed(2);
+  document.getElementById('ema50').textContent=ema(50).toFixed(2);
+  document.getElementById('rsi14').textContent=rsi.toFixed(2);
+  document.getElementById('atr14').textContent=atr.toFixed(2);
+  document.getElementById('indicatorNote').textContent='Calculated from '+closed.length+' completed '+selectedTF+' mid-price candles using SMA-seeded EMA and Wilder RSI/ATR. These are analysis values, not a trading signal.'+(stale?' Latest candle is stale.':'');
   document.getElementById('candleCount').textContent=closed.length+' completed';
   document.getElementById('candleTime').textContent=new Date(last.openTime).toISOString().replace('T',' ').slice(0,19);
   document.getElementById('candleClose').textContent=Number(last.close).toFixed(2);
@@ -121,7 +150,7 @@ async function loadCandles(){
   document.getElementById('candleIntegrity').className=gaps?'bad':'good';
   status.textContent=stale?'CANDLES STALE':'CANDLES RECEIVED';status.className=stale?'bad':'good';
   details.textContent='Checked '+raw.length+' returned bars. Excluded '+(raw.length-closed.length)+' open/ineligible bars. Last completed bar age: '+Math.round(ageSeconds)+' seconds. '+(gaps?'Missing time windows need review.':'No timestamp gaps in this sample.')+' Mid-price candles; tick volume is not traded volume.'+(stale?' Feed may be closed or delayed; do not calculate a live setup.':'');
- }catch(error){status.textContent='CANDLE FEED ERROR';status.className='bad';['candleCount','candleTime','candleClose'].forEach(id=>document.getElementById(id).textContent='—');document.getElementById('candleIntegrity').textContent='Not validated';document.getElementById('candleIntegrity').className='bad';details.textContent=error.message+' Signals remain disabled.';}
+ }catch(error){status.textContent='CANDLE FEED ERROR';status.className='bad';['candleCount','candleTime','candleClose','ema20','ema50','rsi14','atr14'].forEach(id=>document.getElementById(id).textContent='—');document.getElementById('indicatorNote').textContent='Indicators unavailable until valid candle data is received.';document.getElementById('candleIntegrity').textContent='Not validated';document.getElementById('candleIntegrity').className='bad';details.textContent=error.message+' Signals remain disabled.';}
 }
 const GOLD_API='https://xaus.com/api/v1/spot?compact=1';
 async function updateGold(){
