@@ -34,7 +34,7 @@ footer{margin-top:25px;color:#91a0b8;font-size:11px;line-height:1.6}
 </head>
 <body>
 <main>
-<header><div class="logo">FOREXPILOT GOLD</div><div class="tag">VERSION 1.9</div></header>
+<header><div class="logo">FOREXPILOT GOLD</div><div class="tag">VERSION 2.0</div></header>
 <h1>Gold Scalping Dashboard</h1>
 <p class="sub">XAUUSD market monitoring. Biquote rolling mid-price candles; missing windows require review. No trade signals enabled.</p>
 <div class="grid">
@@ -63,6 +63,7 @@ footer{margin-top:25px;color:#91a0b8;font-size:11px;line-height:1.6}
 <p class="muted" id="tf">M1 selected: entry timeframe.</p>
 </section>
 <section class="card wide"><div class="label">CANDLE DATA VALIDATION</div><div class="metric"><span>Selected timeframe feed</span><b id="candleStatus">Loading M1 candles</b></div><div class="metric"><span>Completed candles</span><b id="candleCount">—</b></div><div class="metric"><span>Latest completed candle (UTC)</span><b id="candleTime">—</b></div><div class="metric"><span>Data integrity</span><b id="candleIntegrity">Checking</b></div><div class="metric"><span>Latest completed close</span><b id="candleClose">—</b></div><p class="muted" id="candleDetails">Loading candle history. The still-forming candle is excluded.</p><button id="refreshCandles" onclick="loadCandles()">Refresh candle data</button><button id="exportCandles" onclick="exportCandleAudit()">Export exact candle snapshot (JSON)</button></section>
+<section class="card wide"><div class="label">HISTORICAL DATA RANGE TEST</div><p class="muted">Test whether the provider returns older XAUUSD candles for a selected UTC date range. This test does not change live indicators or create a trading signal.</p><div class="metric"><label for="historyFrom">Start date (UTC)</label><input id="historyFrom" type="date"></div><div class="metric"><label for="historyTo">End date (UTC, inclusive)</label><input id="historyTo" type="date"></div><button id="testHistory" onclick="testHistoricalRange()">Test historical range for selected timeframe</button><p class="muted" id="historyStatus">No historical range tested yet.</p><button id="exportHistory" onclick="exportHistoricalAudit()" disabled>Export historical range result (JSON)</button></section>
 <section class="card wide"><div class="label">TECHNICAL INDICATORS — COMPLETED CANDLES</div><div class="metric"><span>EMA 20</span><b id="ema20">Waiting</b></div><div class="metric"><span>EMA 50</span><b id="ema50">Waiting</b></div><div class="metric"><span>RSI 14 (Wilder)</span><b id="rsi14">Waiting</b></div><div class="metric"><span>ATR 14 (price units)</span><b id="atr14">Waiting</b></div><div class="metric"><span>Indicator data integrity</span><b id="indicatorIntegrity">Not validated</b></div><p class="muted" id="indicatorNote">Indicators will be calculated only from validated, completed candles.</p></section>
 <section class="card">
 <div class="label">RISK MANAGEMENT</div>
@@ -99,6 +100,41 @@ function setTF(timeframe,button){
  document.getElementById('tf').textContent=messages[timeframe];loadCandles();
 }
 let lastAuditSnapshot=null;
+let lastHistoricalAudit=null;
+function exportHistoricalAudit(){
+ if(!lastHistoricalAudit){alert('No historical range result is available.');return;}
+ const blob=new Blob([JSON.stringify(lastHistoricalAudit,null,2)],{type:'application/json'});
+ const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='forexpilot-XAUUSD-'+selectedTF+'-historical-range-audit.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+}
+async function testHistoricalRange(){
+ const fromValue=document.getElementById('historyFrom').value,toValue=document.getElementById('historyTo').value,out=document.getElementById('historyStatus'),button=document.getElementById('testHistory');
+ lastHistoricalAudit=null;document.getElementById('exportHistory').disabled=true;
+ if(!fromValue||!toValue){out.textContent='Choose both start and end dates.';return;}
+ const from=new Date(fromValue+'T00:00:00Z'),to=new Date(toValue+'T00:00:00Z');to.setUTCDate(to.getUTCDate()+1);
+ if(!Number.isFinite(from.getTime())||!Number.isFinite(to.getTime())||from>=to){out.textContent='Invalid date range. End date must be on or after start date.';return;}
+ const spanDays=(to-from)/86400000;if(spanDays>90){out.textContent='For this first test, choose a range of 90 days or less. The endpoint returns at most 1,000 bars per request.';return;}
+ button.disabled=true;out.textContent='Requesting historical '+selectedTF+' candles…';
+ try{
+  const params=new URLSearchParams({interval:intervals[selectedTF],from:from.toISOString(),to:to.toISOString(),limit:'1000'});
+  const response=await fetch('https://biquote.io/api/XAUUSD/ohlc?'+params.toString(),{cache:'no-store'});
+  if(!response.ok)throw new Error('Provider HTTP '+response.status);
+  const payload=await response.json();
+  if(payload.symbol!=='XAUUSD'||payload.interval!==intervals[selectedTF]||!Array.isArray(payload.bars))throw new Error('Unexpected historical response structure');
+  const raw=payload.bars,step=intervalMs[selectedTF];
+  if(raw.length>1000)throw new Error('Provider returned more than the requested 1,000 bars');
+  const rows=raw.map(b=>({time:Date.parse(b.openTime),openTime:b.openTime,open:Number(b.open),high:Number(b.high),low:Number(b.low),close:Number(b.close),isOpen:b.isOpen}));
+  if(rows.some(b=>!Number.isFinite(b.time)||b.time<from.getTime()||b.time>=to.getTime()||b.time%step!==0||![b.open,b.high,b.low,b.close].every(Number.isFinite)||b.open<=0||b.high<=0||b.low<=0||b.close<=0||b.high<Math.max(b.open,b.low,b.close)||b.low>Math.min(b.open,b.high,b.close)||(b.isOpen!==true&&b.isOpen!==false)))throw new Error('Historical response contains invalid timestamps, OHLC values or candle status');
+  if(new Set(rows.map(b=>b.time)).size!==rows.length)throw new Error('Duplicate timestamps in historical response');
+  let direction=0;for(let i=1;i<rows.length;i++){const d=Math.sign(rows[i].time-rows[i-1].time);if(!d||(direction&&d!==direction))throw new Error('Historical timestamps are not consistently ordered');direction=d;}
+  if(direction<0)rows.reverse();
+  const closed=rows.filter(b=>b.isOpen===false),gaps=[];
+  for(let i=1;i<closed.length;i++){const delta=closed[i].time-closed[i-1].time;if(delta>step*1.5)gaps.push({from:closed[i-1].openTime,to:closed[i].openTime,minutes:delta/60000,missingBars:Math.round(delta/step)-1});}
+  lastHistoricalAudit={symbol:'XAUUSD',timeframe:selectedTF,interval:intervals[selectedTF],requestedFrom:from.toISOString(),requestedToExclusive:to.toISOString(),generatedAt:new Date().toISOString(),requestLimit:1000,returnedBars:raw.length,completedBars:closed.length,openBars:rows.length-closed.length,firstCompleted:closed.length?closed[0].openTime:null,lastCompleted:closed.length?closed[closed.length-1].openTime:null,gaps,providerResponse:payload};
+  out.textContent='Historical request succeeded: '+closed.length+' completed bars from '+(closed.length?closed[0].openTime:'no completed candle')+' to '+(closed.length?closed[closed.length-1].openTime:'—')+'. '+gaps.length+' gap(s). Returned '+raw.length+' bars. '+(raw.length===0?'No historical candles were returned for this range.':'This confirms range retrieval only; it does not establish full archive coverage or broker-price accuracy.');
+  document.getElementById('exportHistory').disabled=false;
+ }catch(error){out.textContent='Historical range test failed: '+error.message;}
+ finally{button.disabled=false;}
+}
 function exportCandleAudit(){
  if(!lastAuditSnapshot){alert('No validated candle snapshot is available yet.');return;}
  const blob=new Blob([JSON.stringify(lastAuditSnapshot,null,2)],{type:'application/json'});
