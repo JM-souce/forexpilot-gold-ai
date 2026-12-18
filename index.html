@@ -177,7 +177,7 @@ async function loadCandles(){
   }
   if(direction<0)orderedValid.reverse();
   const closed=orderedValid.filter(b=>b.isOpen===false);
-  await saveArchiveCandles(selectedTF,closed);await refreshArchiveSummary();
+  try{await saveArchiveCandles(selectedTF,closed);await refreshArchiveSummary();}catch(archiveError){const archiveStatus=document.getElementById('archiveStatus');archiveStatus.textContent='ARCHIVE SAVE FAILED';archiveStatus.className='bad';document.getElementById('archiveDetails').textContent='Candle feed validation continues, but local saving failed: '+archiveError.message;}
   if(closed.length<60)throw new Error('Only '+closed.length+' completed candles; at least 60 are required for indicator preparation');
   const gapReports=[];
   for(let i=1;i<closed.length;i++){
