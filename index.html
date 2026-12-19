@@ -264,87 +264,82 @@ async function loadCandles(){
 }
 let lastBacktestResult=null;
 function runHistoricalBacktest(){
- const tf=document.getElementById('btTimeframe').value,spread=Number(document.getElementById('btSpread').value),slippage=Number(document.getElementById('btSlippage').value),commission=Number(document.getElementById('btCommission').value);
+ const tf=document.getElementById('btTimeframe').value;
+ const spread=Number(document.getElementById('btSpread').value);
+ const slippage=Number(document.getElementById('btSlippage').value);
+ const commission=Number(document.getElementById('btCommission').value);
  const put=(id,v)=>document.getElementById(id).textContent=v;
- const status=document.getElementById('btStatus'),details=document.getElementById('btDetails'),exportBtn=document.getElementById('exportBacktest');
+ const status=document.getElementById('btStatus');
+ const details=document.getElementById('btDetails');
+ const exportBtn=document.getElementById('exportBacktest');
  lastBacktestResult=null;exportBtn.disabled=true;
- try{
-  if([spread,slippage,commission].some(v=>!Number.isFinite(v)||v<0))throw new Error('Enter valid non-negative cost assumptions for spread, slippage and commission.');
-  const rows=readArchiveCache;
- }catch(e){}
+ if([spread,slippage,commission].some(v=>!Number.isFinite(v)||v<0)){
+  status.textContent='BACKTEST BLOCKED';status.className='bad';
+  details.textContent='Enter valid non-negative cost assumptions for spread, slippage and commission.';
+  return;
+ }
+ status.textContent='Running…';status.className='';
  (async()=>{
   try{
    const all=await readArchive(tf),step=intervalMs[tf];
    if(all.length<60)throw new Error('At least 60 archived candles are required for this timeframe.');
    const bars=all.slice().sort((a,b)=>Date.parse(a.openTime)-Date.parse(b.openTime));
-   const unique=new Set();for(const b of bars){const t=Date.parse(b.openTime);if(!Number.isFinite(t)||t%step!==0||![b.open,b.high,b.low,b.close].every(Number.isFinite)||b.open<=0||b.low<=0||b.high<Math.max(b.open,b.low,b.close)||b.low>Math.min(b.open,b.high,b.close))throw new Error('Invalid archived candle found; backtest stopped.');const k=b.timeframe+'|'+b.openTime;if(unique.has(k))throw new Error('Duplicate archived candle timestamp; backtest stopped.');unique.add(k);}
-   const segments=[];let current=[];let gaps=0;for(const b of bars){if(current.length&&Date.parse(b.openTime)-Date.parse(current[current.length-1].openTime)!==step){segments.push(current);current=[];gaps++;}current.push(b);}if(current.length)segments.push(current);
+   const unique=new Set();
+   for(const b of bars){
+    const t=Date.parse(b.openTime);
+    if(!Number.isFinite(t)||t%step!==0||![b.open,b.high,b.low,b.close].every(Number.isFinite)||b.open<=0||b.low<=0||b.high<Math.max(b.open,b.low,b.close)||b.low>Math.min(b.open,b.high,b.close))throw new Error('Invalid archived candle found; backtest stopped.');
+    const k=b.timeframe+'|'+b.openTime;
+    if(unique.has(k))throw new Error('Duplicate archived candle timestamp; backtest stopped.');
+    unique.add(k);
+   }
+   const segments=[];let current=[];let gaps=0;
+   for(const b of bars){if(current.length&&Date.parse(b.openTime)-Date.parse(current[current.length-1].openTime)!==step){segments.push(current);current=[];gaps++;}current.push(b);}
+   if(current.length)segments.push(current);
    const cost=spread+2*slippage+2*commission,trades=[],excludedSegments=[];
-   for(let si=0;si<segments.length;si++){const seg=segments[si];if(seg.length<52){excludedSegments.push({segment:si+1,bars:seg.length,reason:'Fewer than 52 continuous candles'});continue;}
-    const closes=seg.map(b=>b.close),ema=(arr,p)=>{let v=arr.slice(0,p).reduce((a,b)=>a+b,0)/p,alpha=2/(p+1),out=Array(arr.length).fill(null);out[p-1]=v;for(let i=p;i<arr.length;i++){v=arr[i]*alpha+v*(1-alpha);out[i]=v;}return out;},e20=ema(closes,20),e50=ema(closes,50);let position=null;
-    for(let i=50;i<seg.length-1;i++){const prev=e20[i-1]-e50[i-1],now=e20[i]-e50[i],side=prev<=0&&now>0?'LONG':prev>=0&&now<0?'SHORT':null;if(!side)continue;
-     if(position){if(position.side!==side){const exit=seg[i+1].open,gross=position.side==='LONG'?exit-position.entry:position.entry-exit;trades.push({side:position.side,entryTime:position.entryTime,exitTime:seg[i+1].openTime,entry:position.entry,exit,gross,estimatedCosts:cost,net:gross-cost,segment:si+1});position=null;}}
-     else position={side,entry:seg[i+1].open,entryTime:seg[i+1].openTime};
+   for(let si=0;si<segments.length;si++){
+    const seg=segments[si];
+    if(seg.length<52){excludedSegments.push({segment:si+1,bars:seg.length,reason:'Fewer than 52 continuous candles'});continue;}
+    const closes=seg.map(b=>b.close);
+    const ema=(arr,p)=>{let v=arr.slice(0,p).reduce((a,b)=>a+b,0)/p,alpha=2/(p+1),out=Array(arr.length).fill(null);out[p-1]=v;for(let i=p;i<arr.length;i++){v=arr[i]*alpha+v*(1-alpha);out[i]=v;}return out;};
+    const e20=ema(closes,20),e50=ema(closes,50);let position=null;
+    for(let i=50;i<seg.length-1;i++){
+     const prev=e20[i-1]-e50[i-1],now=e20[i]-e50[i];
+     const side=prev<=0&&now>0?'LONG':prev>=0&&now<0?'SHORT':null;
+     if(!side)continue;
+     if(position){
+      if(position.side!==side){
+       const exit=seg[i+1].open;
+       const gross=position.side==='LONG'?exit-position.entry:position.entry-exit;
+       trades.push({side:position.side,entryTime:position.entryTime,exitTime:seg[i+1].openTime,entry:position.entry,exit,gross,estimatedCosts:cost,net:gross-cost,segment:si+1});
+       position=null;
+      }
+     }else position={side,entry:seg[i+1].open,entryTime:seg[i+1].openTime};
     }
     if(position)excludedSegments.push({segment:si+1,bars:seg.length,reason:'Final position has no confirmed exit; excluded from completed-trade metrics'});
    }
-   let net=0,peak=0,dd=0,wins=0,grossProfit=0,grossLoss=0;for(const t of trades){net+=t.net;peak=Math.max(peak,net);dd=Math.max(dd,peak-net);if(t.net>0){wins++;grossProfit+=t.net;}else if(t.net<0)grossLoss+=Math.abs(t.net);}
+   let net=0,peak=0,dd=0,wins=0,grossProfit=0,grossLoss=0;
+   for(const t of trades){net+=t.net;peak=Math.max(peak,net);dd=Math.max(dd,peak-net);if(t.net>0){wins++;grossProfit+=t.net;}else if(t.net<0)grossLoss+=Math.abs(t.net);}
    const result={format:'ForexPilotGoldBacktest',version:1,symbol:'XAUUSD',timeframe:tf,generatedAt:new Date().toISOString(),strategy:'EMA20/EMA50 close crossover; enter next candle open; exit on opposite confirmed crossover at next candle open',execution:'One ounce notional; mid-price candle opens; no broker bid/ask execution simulation beyond user-entered estimated costs',costAssumptions:{spreadFull:spread,slippagePerSide:slippage,commissionPerSide:commission,roundTripCostPerOunce:cost},data:{archivedCandles:bars.length,segments:segments.length,gapCount:gaps,excludedSegments},metrics:{completedTrades:trades.length,netUSDPerOunce:net,winRate:trades.length?wins/trades.length*100:0,profitFactor:grossLoss?grossProfit/grossLoss:grossProfit>0?'Infinity':0,maxDrawdownUSDPerOunce:dd},trades};
-   lastBacktestResult=result;put('btBars',bars.length);put('btGaps',gaps);put('btTrades',trades.length);put('btNet',net.toFixed(2));put('btWin',trades.length?(wins/trades.length*100).toFixed(1)+'%':'—');put('btPF',typeof result.metrics.profitFactor==='number'?result.metrics.profitFactor.toFixed(2):result.metrics.profitFactor);put('btDD',dd.toFixed(2));status.textContent=gaps?'COMPLETED — GAPS SEGMENTED':'COMPLETED — CONTIGUOUS DATA';status.className=gaps?'bad':'good';details.textContent='Data split into '+segments.length+' continuous segment(s); '+gaps+' gaps were not crossed. '+excludedSegments.length+' segment/position exclusion(s). Estimated round-trip costs: 
-async function updateGold(){
- const status=document.getElementById('feedStatus');
- const marketStatus=document.getElementById('marketStatus');
- const marketMessage=document.getElementById('marketMessage');
- try{
-  const response=await fetch(GOLD_API,{cache:'no-store'});
-  if(!response.ok) throw new Error('Provider returned HTTP '+response.status);
-  const data=await response.json();
-  const price=Number(data.spot_usd_oz);
-  if(!Number.isFinite(price)||price<=0) throw new Error('Invalid spot price in response');
-  const state=data.data_state||{};
-  const stamp=state.as_of||data.price_as_of||data.updated_at;
-  const parsed=stamp?Date.parse(stamp):NaN;
-  const reportedAge=Number(state.age_seconds);
-  const timestampAge=Number.isFinite(parsed)?Math.max(0,(Date.now()-parsed)/1000):NaN;
-  const effectiveAge=Number.isFinite(reportedAge)?Math.max(reportedAge,Number.isFinite(timestampAge)?timestampAge:0):timestampAge;
-  document.getElementById('goldPrice').textContent='$'+price.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
-  document.getElementById('priceTime').textContent=stamp?'Provider time: '+new Date(stamp).toLocaleString():'Provider timestamp unavailable';
-  if(state.status==='fresh'&&state.stale!==true&&Number.isFinite(effectiveAge)&&effectiveAge<=180){
-   status.textContent='● FRESH INDICATIVE SPOT';status.className='status good';
-   marketStatus.textContent='● INDICATIVE FEED CONNECTED';marketStatus.className='status good';
-   marketMessage.textContent='Fresh indicative spot quote received. Not a broker execution quote.';
-   document.getElementById('feedBuildStatus').textContent='Connected · fresh';
-   document.getElementById('systemFeedStatus').textContent='Connected · indicative only';
-  }else{
-   status.textContent='● STALE / UNVERIFIED';status.className='status bad';
-   marketStatus.textContent='● MARKET DATA NOT VERIFIED';marketStatus.className='status bad';
-   marketMessage.textContent='Price received, but freshness could not be verified. Signals remain disabled.';
-   document.getElementById('feedBuildStatus').textContent='Unverified / stale';
-   document.getElementById('systemFeedStatus').textContent='Unverified / stale';
-  }
- }catch(error){
-  status.textContent='● FEED DISCONNECTED';status.className='status bad';
-  marketStatus.textContent='● MARKET DATA DISCONNECTED';marketStatus.className='status bad';
-  marketMessage.textContent='Waiting for a verified Gold price feed.';
-  document.getElementById('priceTime').textContent='Feed error: '+error.message;
-  document.getElementById('feedBuildStatus').textContent='Disconnected';
-  document.getElementById('systemFeedStatus').textContent='Disconnected';
- }
-}
-document.getElementById('importArchive').addEventListener('change',importCandleArchive);
-refreshArchiveSummary();
-updateGold();
-loadCandles();
-setInterval(updateGold,30000);
-setInterval(loadCandles,60000);
-</script>
-</body>
-</html>+cost.toFixed(3)+' per ounce. Results are exploratory and exclude financing, latency, spread variation and broker execution differences.';
+   lastBacktestResult=result;
+   put('btBars',bars.length);put('btGaps',gaps);put('btTrades',trades.length);put('btNet',net.toFixed(2));
+   put('btWin',trades.length?(wins/trades.length*100).toFixed(1)+'%':'—');
+   put('btPF',typeof result.metrics.profitFactor==='number'?result.metrics.profitFactor.toFixed(2):result.metrics.profitFactor);
+   put('btDD',dd.toFixed(2));
+   status.textContent=gaps?'COMPLETED — GAPS SEGMENTED':'COMPLETED — CONTIGUOUS DATA';status.className=gaps?'bad':'good';
+   details.textContent='Data split into '+segments.length+' continuous segment(s); '+gaps+' gaps were not crossed. '+excludedSegments.length+' segment/position exclusion(s). Estimated round-trip costs: '+cost.toFixed(3)+' USD/oz. Results are exploratory and exclude financing, latency, spread variation and broker execution differences.';
    exportBtn.disabled=false;
-  }catch(e){status.textContent='BACKTEST BLOCKED';status.className='bad';details.textContent=e.message;['btBars','btGaps','btTrades','btNet','btWin','btPF','btDD'].forEach(id=>put(id,'—'));}
+  }catch(e){
+   status.textContent='BACKTEST BLOCKED';status.className='bad';details.textContent=e.message;
+   ['btBars','btGaps','btTrades','btNet','btWin','btPF','btDD'].forEach(id=>put(id,'—'));
+  }
  })();
 }
-function exportBacktestResult(){if(!lastBacktestResult)return;const blob=new Blob([JSON.stringify(lastBacktestResult,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='forexpilot-gold-backtest.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);}
+function exportBacktestResult(){
+ if(!lastBacktestResult)return;
+ const blob=new Blob([JSON.stringify(lastBacktestResult,null,2)],{type:'application/json'});
+ const url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download='forexpilot-gold-backtest.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+}
 const GOLD_API='https://xaus.com/api/v1/spot?compact=1';
 async function updateGold(){
  const status=document.getElementById('feedStatus');
