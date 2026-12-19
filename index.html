@@ -34,7 +34,7 @@ footer{margin-top:25px;color:#91a0b8;font-size:11px;line-height:1.6}
 </head>
 <body>
 <main>
-<header><div class="logo">FOREXPILOT GOLD</div><div class="tag">VERSION 2.4</div></header>
+<header><div class="logo">FOREXPILOT GOLD</div><div class="tag">VERSION 2.5</div></header>
 <h1>Gold Scalping Dashboard</h1>
 <p class="sub">XAUUSD market monitoring. Biquote rolling mid-price candles; missing windows require review. No trade signals enabled.</p>
 <div class="grid">
@@ -169,17 +169,20 @@ function exportCandleAudit(){
  a.href=url;a.download='forexpilot-XAUUSD-'+selectedTF+'-candle-audit.json';
  document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
 }
+let activeCandleController=null;
 async function loadCandles(){
+ if(activeCandleController)activeCandleController.abort();
+ const controller=new AbortController();activeCandleController=controller;const requestTF=requestTF;const timeoutId=setTimeout(()=>controller.abort(),20000);
  const status=document.getElementById('candleStatus'),details=document.getElementById('candleDetails');
- status.textContent='Loading '+selectedTF+' candles…';
+ status.textContent='Loading '+requestTF+' candles…';
  try{
   const historyLimits={M1:300,M5:288,M15:192};
-  const url='https://biquote.io/api/XAUUSD/ohlc?interval='+intervals[selectedTF]+'&limit='+historyLimits[selectedTF];
-  const response=await fetch(url,{cache:'no-store'});if(!response.ok)throw new Error('Candle provider HTTP '+response.status);
+  const url='https://biquote.io/api/XAUUSD/ohlc?interval='+intervals[requestTF]+'&limit='+historyLimits[requestTF];
+  const response=await fetch(url,{cache:'no-store',signal:controller.signal});if(!response.ok)throw new Error('Candle provider HTTP '+response.status);
   const payload=await response.json();
-  if(payload.symbol!=='XAUUSD'||payload.interval!==intervals[selectedTF]||!Array.isArray(payload.bars))throw new Error('Unexpected candle response format');
+  if(payload.symbol!=='XAUUSD'||payload.interval!==intervals[requestTF]||!Array.isArray(payload.bars))throw new Error('Unexpected candle response format');
   const raw=payload.bars;
-  const step=intervalMs[selectedTF],now=Date.now();
+  const step=intervalMs[requestTF],now=Date.now();
   const valid=raw.filter(b=>{const t=Date.parse(b.openTime),o=Number(b.open),h=Number(b.high),l=Number(b.low),cl=Number(b.close);return Number.isFinite(t)&&t%step===0&&t<=now+step/10&&[o,h,l,cl].every(Number.isFinite)&&o>0&&h>0&&l>0&&cl>0&&h>=Math.max(o,l,cl)&&l<=Math.min(o,h,cl)});
   if(valid.length!==raw.length)throw new Error('Invalid OHLC, unaligned/future timestamp, or malformed candle found');
   if(raw.some(b=>b.isOpen!==true&&b.isOpen!==false))throw new Error('Provider did not explicitly identify every candle as open or closed; refusing to guess');
@@ -196,7 +199,7 @@ async function loadCandles(){
   }
   if(direction<0)orderedValid.reverse();
   const closed=orderedValid.filter(b=>b.isOpen===false);
-  try{await saveArchiveCandles(selectedTF,closed);await refreshArchiveSummary();}catch(archiveError){const archiveStatus=document.getElementById('archiveStatus');archiveStatus.textContent='ARCHIVE SAVE FAILED';archiveStatus.className='bad';document.getElementById('archiveDetails').textContent='Candle feed validation continues, but local saving failed: '+archiveError.message;}
+  try{await saveArchiveCandles(requestTF,closed);await refreshArchiveSummary();}catch(archiveError){const archiveStatus=document.getElementById('archiveStatus');archiveStatus.textContent='ARCHIVE SAVE FAILED';archiveStatus.className='bad';document.getElementById('archiveDetails').textContent='Candle feed validation continues, but local saving failed: '+archiveError.message;}
   if(closed.length<60)throw new Error('Only '+closed.length+' completed candles; at least 60 are required for indicator preparation');
   const gapReports=[];
   for(let i=1;i<closed.length;i++){
@@ -232,7 +235,7 @@ async function loadCandles(){
   }
   const rsi=avgLoss===0?(avgGain===0?50:100):100-(100/(1+avgGain/avgLoss));
   lastAuditSnapshot={
-   symbol:'XAUUSD',timeframe:selectedTF,interval:intervals[selectedTF],
+   symbol:'XAUUSD',timeframe:requestTF,interval:intervals[requestTF],
    generatedAt:new Date().toISOString(),methodology:{
     ema:'SMA seed followed by alpha=2/(period+1) recursive EMA',
     rsi:'Wilder RSI(14), initial arithmetic average of first 14 close-to-close gains/losses',
@@ -249,7 +252,7 @@ async function loadCandles(){
   document.getElementById('atr14').textContent=atr.toFixed(2);
   document.getElementById('indicatorIntegrity').textContent=integrityReviewRequired?'REVIEW REQUIRED':'No gaps detected';
   document.getElementById('indicatorIntegrity').className=integrityReviewRequired?'bad':'good';
-  document.getElementById('indicatorNote').textContent='Calculated from '+closed.length+' completed '+selectedTF+' mid-price candles using SMA-seeded EMA and Wilder RSI/ATR. '+(integrityReviewRequired?'PROVISIONAL: candle gaps remain unverified; any future strategy signal must be blocked pending review. ':'No timestamp gaps detected in this sample. ')+(stale?' Latest candle is stale.':'');
+  document.getElementById('indicatorNote').textContent='Calculated from '+closed.length+' completed '+requestTF+' mid-price candles using SMA-seeded EMA and Wilder RSI/ATR. '+(integrityReviewRequired?'PROVISIONAL: candle gaps remain unverified; any future strategy signal must be blocked pending review. ':'No timestamp gaps detected in this sample. ')+(stale?' Latest candle is stale.':'');
   document.getElementById('candleCount').textContent=closed.length+' completed';
   document.getElementById('candleTime').textContent=new Date(last.openTime).toISOString().replace('T',' ').slice(0,19);
   document.getElementById('candleClose').textContent=Number(last.close).toFixed(2);
@@ -257,7 +260,7 @@ async function loadCandles(){
   document.getElementById('candleIntegrity').className=integrityReviewRequired?'bad':'good';
   status.textContent=stale?'CANDLES STALE':'CANDLES RECEIVED';status.className=stale?'bad':'good';
   details.textContent='Checked '+raw.length+' returned bars. Excluded '+(raw.length-closed.length)+' explicitly open bars. Last completed bar age: '+Math.round(ageSeconds)+' seconds. '+(gapReports.length?'Gap review required: '+gapReports.map(g=>g.classification+' ('+g.minutes+'m; '+g.missingBars+' missing bars) '+g.from+' to '+g.to).join('; '):'No timestamp gaps in this sample.')+' Provider documentation says a window with no ticks may produce no candle; this does not prove each gap is a normal session closure. Mid-price candles; tick volume is not traded volume.'+(stale?' Feed may be closed or delayed; do not calculate a live setup.':'');
- }catch(error){lastAuditSnapshot=null;status.textContent='CANDLE FEED ERROR';status.className='bad';['candleCount','candleTime','candleClose','ema20','ema50','rsi14','atr14'].forEach(id=>document.getElementById(id).textContent='—');document.getElementById('indicatorIntegrity').textContent='NOT VALIDATED';document.getElementById('indicatorIntegrity').className='bad';document.getElementById('indicatorNote').textContent='Indicators unavailable until valid candle data is received.';document.getElementById('candleIntegrity').textContent='Not validated';document.getElementById('candleIntegrity').className='bad';details.textContent=error.message+' Signals remain disabled.';}
+ }catch(error){if(activeCandleController!==controller)return;lastAuditSnapshot=null;status.textContent='CANDLE FEED ERROR';status.className='bad';['candleCount','candleTime','candleClose','ema20','ema50','rsi14','atr14'].forEach(id=>document.getElementById(id).textContent='—');document.getElementById('indicatorIntegrity').textContent='NOT VALIDATED';document.getElementById('indicatorIntegrity').className='bad';document.getElementById('indicatorNote').textContent='Indicators unavailable until valid candle data is received.';document.getElementById('candleIntegrity').textContent='Not validated';document.getElementById('candleIntegrity').className='bad';details.textContent=(error.name==='AbortError'?'Candle request timed out after 20 seconds. Check the connection or provider availability.':error.message)+' Signals remain disabled.';}finally{clearTimeout(timeoutId);if(activeCandleController===controller)activeCandleController=null;}
 }
 let lastBacktestResult=null;
 function runHistoricalBacktest(){
